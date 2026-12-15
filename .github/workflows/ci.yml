@@ -52,9 +52,9 @@ jobs:
           prepare: pkg install -y python3
           run: |
             python3 -m venv /tmp/v
-            /tmp/v/bin/pip install -q -e ".[test]"
-            /tmp/v/bin/python -m pytest -q
-            /tmp/v/bin/fsroot info
+            /tmp/v/bin/pip install -q --only-binary=:all: pytest hypothesis
+            PYTHONPATH=src /tmp/v/bin/python -m pytest -q
+            PYTHONPATH=src /tmp/v/bin/python -m fsroot info
 
   openat2-blocked:
     # Simulate a seccomp profile that hides openat2 (older Docker, gVisor):
