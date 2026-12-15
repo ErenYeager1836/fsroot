@@ -46,6 +46,8 @@ O_DIR_READ = os.O_RDONLY | O_DIRECTORY | O_CLOEXEC
 #: errno values for "the final component is a symbolic link" under O_NOFOLLOW.
 #: FreeBSD returns EMLINK, NetBSD EFTYPE, everyone else ELOOP.
 _LINK_ERRNOS = {errno.ELOOP, errno.EMLINK, getattr(errno, "EFTYPE", errno.ELOOP)}
+#: How often one lookup may be repeated because another process changed it.
+MAX_RETRIES = 64
 RESOLVE = _linux.RESOLVE_BENEATH | _linux.RESOLVE_NO_MAGICLINKS
 
 
@@ -76,7 +78,7 @@ class PosixBackend:
         stack = [os.dup(self.fd)]
         names: list[str] = []
         queue = deque(parts)
-        links = 0
+        links = retries = 0
         try:
             while queue:
                 part = queue.popleft()
@@ -96,6 +98,12 @@ class PosixBackend:
                     try:
                         target = os.readlink(part, dir_fd=stack[-1])
                     except OSError:
+                        # Not a link (any more). If it was swapped back to a
+                        # directory between the two calls, look it up again.
+                        retries += 1
+                        if retries <= MAX_RETRIES and _is_dir(part, stack[-1]):
+                            queue.appendleft(part)
+                            continue
                         raise e from None
                     links += 1
                     if links > MAX_SYMLINKS:
@@ -131,7 +139,7 @@ class PosixBackend:
         With ``follow``, a final symbolic link is expanded (under the same
         rules), so the returned name was not a link when it was checked.
         """
-        for _ in range(MAX_SYMLINKS + 1):
+        for _ in range(MAX_SYMLINKS + MAX_RETRIES + 1):
             dir_parts, name = last(parts)
             pfd = self.parent(path, dir_parts)
             if not follow or name == ".":
@@ -143,6 +151,11 @@ class PosixBackend:
                 target = os.readlink(name, dir_fd=pfd)
             except FileNotFoundError:
                 return pfd, name, dir_parts
+            except OSError as e:
+                _close(pfd)
+                if e.errno == errno.EINVAL:  # no longer a link: look again
+                    continue
+                raise
             except BaseException:
                 _close(pfd)
                 raise
@@ -182,13 +195,14 @@ class PosixBackend:
                     raise PathEscapeError(path) from None
                 raise
         follow = not flags & O_NOFOLLOW
-        for _ in range(MAX_SYMLINKS + 1):
+        for _ in range(MAX_RETRIES):
             pfd, name, _dirs = self.locate(path, parts, follow)
             try:
                 return os.open(name, flags | O_NOFOLLOW, mode, dir_fd=pfd)
             except OSError as e:
-                # The name became a symbolic link after locate() looked: resolve again.
-                if not (follow and e.errno in _LINK_ERRNOS and _is_link(name, pfd)):
+                # The name became a symbolic link after locate() looked (or
+                # flipped back again): resolve again, a bounded number of times.
+                if not (follow and e.errno in _LINK_ERRNOS):
                     raise OSError(e.errno, e.strerror, path) from None
             finally:
                 os.close(pfd)
@@ -355,9 +369,9 @@ class PosixBackend:
         os.close(self.fd)
 
 
-def _is_link(name: str, dir_fd: int) -> bool:
+def _is_dir(name: str, dir_fd: int) -> bool:
     try:
-        return stat.S_ISLNK(os.stat(name, dir_fd=dir_fd, follow_symlinks=False).st_mode)
+        return stat.S_ISDIR(os.stat(name, dir_fd=dir_fd, follow_symlinks=False).st_mode)
     except OSError:
         return False
 
