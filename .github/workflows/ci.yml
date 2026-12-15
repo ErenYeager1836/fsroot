@@ -1,0 +1,102 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        python: ["3.9", "3.10", "3.11", "3.12", "3.13", "3.14"]
+        include:
+          - os: macos-latest
+            python: "3.9"
+          - os: macos-latest
+            python: "3.13"
+          - os: windows-latest
+            python: "3.9"
+          - os: windows-latest
+            python: "3.13"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - run: uv venv --python ${{ matrix.python }} && uv pip install -e ".[test]" coverage
+      - name: Tests (with a longer race window)
+        env:
+          FSROOT_RACE_SECONDS: "4"
+        run: uv run --no-sync coverage run -m pytest -q
+      - run: uv run --no-sync coverage report
+      - name: Show which backend this runner uses
+        run: uv run --no-sync fsroot info
+
+  freebsd:
+    # The walk resolver on a kernel with different errno conventions (EMLINK).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/freebsd-vm@v1
+        with:
+          usesh: true
+          prepare: pkg install -y python311 py311-pytest py311-hypothesis
+          run: |
+            python3.11 -m venv --system-site-packages /tmp/v
+            /tmp/v/bin/pip install -e .
+            /tmp/v/bin/python -m pytest -q
+            /tmp/v/bin/fsroot info
+
+  openat2-blocked:
+    # Simulate a seccomp profile that hides openat2 (older Docker, gVisor):
+    # auto must fall back to the walk resolver and stay correct.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv venv && uv pip install -e ".[test]"
+      - run: |
+          cat > /tmp/block.py <<'PY'
+          import fsroot._linux as l
+          l._syscall = None
+          PY
+          uv run --no-sync python -c "exec(open('/tmp/block.py').read()); import fsroot, tempfile; r = fsroot.Root(tempfile.mkdtemp()); assert r.backend == 'walk', r.backend; print('fallback:', r.backend)"
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uvx ruff check . && uvx ruff format --check .
+      - run: uv venv && uv pip install -e . mypy
+      - name: mypy --strict for every platform's code path
+        run: |
+          uv run --no-sync mypy --platform linux
+          uv run --no-sync mypy --platform darwin
+          uv run --no-sync mypy --platform win32
+
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv build
+      - run: uvx twine check --strict dist/*
+      - name: Install the wheel alone and use it
+        run: |
+          uv venv /tmp/w && uv pip install --python /tmp/w dist/*.whl
+          /tmp/w/bin/python -c "import fsroot, tempfile; r = fsroot.Root(tempfile.mkdtemp()); r.write_text('a', 'b'); print(r, r.read_text('a'))"
+          /tmp/w/bin/fsroot --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/

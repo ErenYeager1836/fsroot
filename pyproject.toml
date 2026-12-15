@@ -1,0 +1,80 @@
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "fsroot"
+dynamic = ["version"]
+description = "Kernel-enforced directory confinement for Python: open, write, walk and extract files under a root without path traversal or symlink races."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.9"
+authors = [{ name = "Eren Yeager" }]
+keywords = ["security", "path-traversal", "symlink", "openat2", "sandbox", "zip-slip", "tarfile", "cwe-22", "toctou"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "Operating System :: POSIX :: Linux",
+  "Operating System :: MacOS",
+  "Operating System :: POSIX :: BSD",
+  "Operating System :: Microsoft :: Windows",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Topic :: Security",
+  "Topic :: System :: Filesystems",
+  "Topic :: System :: Archiving",
+  "Topic :: Software Development :: Libraries :: Python Modules",
+  "Typing :: Typed",
+]
+dependencies = []
+
+[project.optional-dependencies]
+test = ["pytest>=7", "hypothesis>=6"]
+
+[project.urls]
+Homepage = "https://github.com/ErenYeager1836/fsroot"
+Documentation = "https://github.com/ErenYeager1836/fsroot#readme"
+Issues = "https://github.com/ErenYeager1836/fsroot/issues"
+Changelog = "https://github.com/ErenYeager1836/fsroot/blob/main/CHANGELOG.md"
+
+[project.scripts]
+fsroot = "fsroot.cli:main"
+
+[tool.hatch.version]
+path = "src/fsroot/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/fsroot"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "tests", "docs/*.md", "README.md", "LICENSE", "CHANGELOG.md", "SECURITY.md"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 110
+target-version = "py39"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF", "PL"]
+ignore = ["PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR0917", "PLR2004", "S101", "S108", "UP007", "UP045"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S", "PLC0415", "PLW", "SIM115"]
+"src/fsroot/_windows.py" = ["PLC0415"]
+"src/fsroot/_root.py" = ["PLC0415"]
+"docs/*" = ["S", "PLW1510"]
+"bench/*" = ["S", "T20"]
+
+[tool.mypy]
+strict = true
+python_version = "3.10"
+files = ["src/fsroot"]
+warn_unused_ignores = false
+
+[tool.coverage.run]
+source = ["fsroot"]
+branch = true
