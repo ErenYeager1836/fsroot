@@ -260,7 +260,7 @@ class Root:
         target = b.resolve(p, parts, True)
         tparts = target.split("/")
         dir_parts, name = last(tparts)
-        if name == ".":
+        if last(parts)[1] == "." or name == "." or self.is_dir(target):
             raise IsADirectoryError(errno.EISDIR, os.strerror(errno.EISDIR), p)
         tmp = [*dir_parts, f".{name}.{secrets.token_hex(6)}.tmp"]
         tmp_s = "/".join(tmp)

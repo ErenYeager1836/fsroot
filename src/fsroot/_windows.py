@@ -293,6 +293,8 @@ class WindowsBackend:
     def _call(path: str, fn):  # type: ignore[no-untyped-def]
         try:
             return fn()
+        except PathEscapeError:
+            raise
         except OSError as e:
             raise OSError(e.errno, e.strerror, path) from None
 
