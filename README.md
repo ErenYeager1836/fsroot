@@ -33,7 +33,7 @@ Most projects guard paths like this:
 path = os.path.join(UPLOADS, name)
 if not os.path.realpath(path).startswith(os.path.realpath(UPLOADS) + os.sep):
     raise PermissionError(name)
-return open(path)          # a different lookup of the same string
+return open(path)  # a different lookup of the same string
 ```
 
 That code checks a string, then asks the kernel to look the string up again.
@@ -58,10 +58,10 @@ pip install fsroot
 from fsroot import Root, PathEscapeError
 
 with Root("/srv/uploads") as root:
-    root.write_text(f"{user}/{filename}", data)       # creates nothing outside
+    root.write_text(f"{user}/{filename}", data)  # creates nothing outside
     with root.open(f"{user}/avatar.png", "rb") as f:  # like built-in open()
         ...
-    root.read_text("../../etc/passwd")                # raises PathEscapeError
+    root.read_text("../../etc/passwd")  # raises PathEscapeError
 ```
 
 `PathEscapeError` subclasses `PermissionError`, with `errno == EXDEV`, so
@@ -70,7 +70,8 @@ code that already handles permission errors treats an escape as a refusal.
 ### Flask / Django / FastAPI file serving
 
 ```python
-root = Root(settings.MEDIA_ROOT)     # open once, share between threads
+root = Root(settings.MEDIA_ROOT)  # open once, share between threads
+
 
 def download(request, name):
     try:
