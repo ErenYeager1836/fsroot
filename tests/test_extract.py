@@ -113,7 +113,7 @@ def test_tar_symlink_then_write_through_it(dest: Path) -> None:
     outside_untouched(dest)
 
 
-@needs_symlinks
+@posix_only  # Windows resolves ".." in link targets lexically, so this chain stays inside there
 def test_tar_symlink_chain_escape_is_removed(dest: Path) -> None:
     # "esc" is created while d/up does not exist yet (dangling, harmless);
     # the later member d/up -> .. completes the chain out of the root.
