@@ -97,14 +97,18 @@ class PosixBackend:
                         raise
                     try:
                         target = os.readlink(part, dir_fd=stack[-1])
-                    except OSError:
-                        # Not a link (any more). If it was swapped back to a
-                        # directory between the two calls, look it up again.
+                    except OSError as le:
+                        # The entry changed between openat and readlinkat
+                        # (swapped for a directory or another link): look it
+                        # up again, a bounded number of times.
                         retries += 1
-                        if retries <= MAX_RETRIES and _is_dir(part, stack[-1]):
+                        now = _kind(part, stack[-1])
+                        if retries <= MAX_RETRIES and now in ("dir", "link"):
                             queue.appendleft(part)
                             continue
-                        raise e from None
+                        if now == "missing":
+                            raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), path) from None
+                        raise OSError(e.errno, f"{e.strerror} (readlink: {le.strerror})", path) from None
                     links += 1
                     if links > MAX_SYMLINKS:
                         raise OSError(errno.ELOOP, os.strerror(errno.ELOOP), path) from None
@@ -369,11 +373,16 @@ class PosixBackend:
         os.close(self.fd)
 
 
-def _is_dir(name: str, dir_fd: int) -> bool:
+def _kind(name: str, dir_fd: int) -> str:
     try:
-        return stat.S_ISDIR(os.stat(name, dir_fd=dir_fd, follow_symlinks=False).st_mode)
+        mode = os.stat(name, dir_fd=dir_fd, follow_symlinks=False).st_mode
+    except FileNotFoundError:
+        return "missing"
     except OSError:
-        return False
+        return "other"
+    if stat.S_ISDIR(mode):
+        return "dir"
+    return "link" if stat.S_ISLNK(mode) else "other"
 
 
 def _fwalk(fd: int, top: str, topdown: bool) -> Iterator[tuple[str, list[str], list[str]]]:
